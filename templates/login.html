@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>上架助手 · 登录</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body style="background: linear-gradient(135deg, #fff1f0 0%, #fff 50%); min-height:100vh">
+  <div class="auth-box">
+    <div class="logo-big">🛒</div>
+    <h1>上架助手 · 智能选品平台</h1>
+    <p>登录平台账号，绑定拼多多店铺，开始自动选品和定时上架</p>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+        <div class="badge {{ 'badge-success' if cat=='success' else 'badge-danger' if cat=='error' else 'badge-info' }}"
+             style="padding:8px 16px; margin-bottom:16px; display:block; text-align:center">
+          {{ msg }}
+        </div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('login') }}" style="text-align:left; max-width:320px; margin:0 auto">
+      <div style="margin-bottom:14px">
+        <label class="form-label" style="min-width:auto; margin-bottom:6px; display:block">账号</label>
+        <input name="username" class="input" style="width:100%" placeholder="请输入账号" required autofocus>
+      </div>
+      <div style="margin-bottom:22px">
+        <label class="form-label" style="min-width:auto; margin-bottom:6px; display:block">密码</label>
+        <input name="password" class="input" style="width:100%" type="password" placeholder="请输入密码" required>
+      </div>
+      <button class="btn btn-primary btn-lg" style="width:100%; justify-content:center">登录平台</button>
+    </form>
+
+    {% if MOCK_MODE %}
+      <div style="margin-top:22px; font-size:12px; color:#94a3b8; text-align:center">
+        🟢 Mock 模式 · 默认账号：<code style="color:#e02e24">admin / admin123</code> 或 <code style="color:#e02e24">demo / demo123</code>
+      </div>
+    {% endif %}
+  </div>
+</body>
+</html>

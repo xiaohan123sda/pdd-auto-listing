@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}选品市场{% endblock %}
+{% block page_title %}🔍 选品市场（多多进宝爆款）{% endblock %}
+
+{% block content %}
+  <!-- 筛选区 -->
+  <div class="card">
+    <div class="form-row">
+      <span class="form-label">🔑 关键词</span>
+      <input id="keyword" class="input" style="width:240px" placeholder="如：保温杯 手机壳">
+      <span class="form-label">📁 类目</span>
+      <select id="catId" class="select" style="width:180px">
+        <option value="0">全部类目</option>
+      </select>
+      <span class="form-label">📊 排序</span>
+      <select id="sortType" class="select" style="width:140px">
+        <option value="1">销量从高到低</option>
+        <option value="2">价格从低到高</option>
+        <option value="3">价格从高到低</option>
+        <option value="0">默认排序</option>
+      </select>
+      <button id="searchBtn" class="btn btn-primary">🔍 搜索</button>
+      <button id="resetBtn" class="btn">重置</button>
+    </div>
+  </div>
+
+  <!-- 结果区 -->
+  <div class="card">
+    <div class="card-title">
+      <span id="result-title">搜索结果</span>
+      <div style="display:flex; gap:8px; align-items:center">
+        <span class="selected-info" id="selected-info"></span>
+        <button id="saveSelectedBtn" class="btn btn-success btn-sm" disabled>✅ 保存到选品池</button>
+        <button id="directLaunchBtn" class="btn btn-primary btn-sm" disabled style="background:#e02e24; border-color:#e02e24">🚀 直接上架</button>
+      </div>
+    </div>
+
+    <div id="grid" class="loading">点击搜索开始选品...</div>
+
+    <div id="pagination" class="pagination" style="display:none"></div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentPage = 1;
+let hasMore = true;
+let selected = new Set();
+
+async function loadCategories() {
+  const d = await api("/api/ddk_categories");
+  if (!d.ok) return;
+  const sel = document.getElementById("catId");
+  d.data.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.cat_id;
+    opt.textContent = c.cat_name;
+    sel.appendChild(opt);
+  });
+}
+
+async function search(page = 1) {
+  currentPage = page;
+  const btn = document.getElementById("searchBtn");
+  btn.disabled = true; btn.textContent = "搜索中...";
+
+  const d = await api("/api/search_products", {
+    method: "POST",
+    body: {
+      keyword: document.getElementById("keyword").value.trim(),
+      category_id: +document.getElementById("catId").value,
+      sort_type: +document.getElementById("sortType").value,
+      page,
+      page_size: 20,
+    }
+  });
+
+  btn.disabled = false; btn.textContent = "🔍 搜索";
+  selected.clear();
+  updateSelectedInfo();
+
+  if (!d.ok) {
+    document.getElementById("grid").innerHTML = `<div class="empty"><div class="icon">😢</div>${d.msg}</div>`;
+    document.getElementById("pagination").style.display = "none";
+    return;
+  }
+
+  const items = d.data;
+  if (!items.length) {
+    document.getElementById("grid").innerHTML = `<div class="empty"><div class="icon">📭</div>没有找到商品，试试其他关键词</div>`;
+    document.getElementById("pagination").style.display = "none";
+    return;
+  }
+
+  hasMore = items.length >= 20;
+  document.getElementById("result-title").textContent = `搜索结果 · 共 ${items.length} 件`;
+
+  const html = `<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px">` +
+    items.map(it => `
+      <div class="product-card" data-gid="${it.goods_id}">
+        <img class="thumb" src="${it.image}" loading="lazy"
+             onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 200 200%22><rect fill=%22%23eee%22 width=%22200%22 height=%22200%22/><text x=%2250%22 y=%2250%22 text-anchor=%22middle%22 fill=%22%23bbb%22 font-size=%2214%22>无图</text></svg>'">
+        <div class="info">
+          <div class="title">${it.title}</div>
+          <div class="prices">
+            <span class="price-now">${formatMoney(it.group_price)}</span>
+            <span class="price-origin">${formatMoney(it.origin_price)}</span>
+          </div>
+          ${it.coupon_discount ? `<span class="badge badge-warning">立减 ${formatMoney(it.coupon_discount)}</span>` : ''}
+          ${it.promotion_rate ? `<span class="badge badge-info">佣金 ${(it.promotion_rate / 10).toFixed(1)}%</span>` : ''}
+          <div class="sales">${it.sales_tip || ''} · 销量约 ${it.sales_count}</div>
+        </div>
+        <label style="position:absolute; margin-left:12px; margin-top:-162px">
+          <input type="checkbox" class="checkbox" data-gid="${it.goods_id}">
+        </label>
+      </div>
+    `).join("") + `</div>`;
+  document.getElementById("grid").innerHTML = html;
+  document.getElementById("pagination").style.display = "flex";
+
+  // 绑定点击/选中
+  document.querySelectorAll(".product-card").forEach(card => {
+    card.addEventListener("click", (e) => {
+      if (e.target.tagName === "INPUT") return;
+      if (card.classList.contains("card-disabled")) return;
+      const cb = card.querySelector("input.checkbox");
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new Event("change"));
+    });
+  });
+  document.querySelectorAll("input.checkbox").forEach(cb => {
+    cb.addEventListener("change", () => {
+      if (cb.disabled) return;
+      const gid = cb.dataset.gid;
+      if (cb.checked) {
+        selected.add(gid);
+        cb.closest(".product-card").classList.add("selected");
+      } else {
+        selected.delete(gid);
+        cb.closest(".product-card").classList.remove("selected");
+      }
+      updateSelectedInfo();
+    });
+  });
+
+  // 🆕 批量查重：已上架/已入池的加标签 + 禁用勾选
+  markExisting(items);
+
+  renderPagination();
+}
+
+// 🆕 查重标记
+async function markExisting(items) {
+  const gids = items.map(it => String(it.goods_id));
+  const d = await api("/api/check_existing", {
+    method: "POST", body: { goods_ids: gids }, _silent: true
+  });
+  if (!d.ok || !d.data) return;
+
+  // 先给每个 card 都加一个 badge 容器位置（避免 append 到错误位置）
+  document.querySelectorAll(".product-card").forEach(card => {
+    const gid = card.dataset.gid;
+    const info = card.querySelector(".info");
+    const existing = d.data[gid];
+    if (!existing) return;
+
+    // 构造标签
+    let badgeHtml = "";
+    const isListed = existing.status === "listed";
+    const isFailed = existing.status === "off_failed";
+    const isOffShelf = existing.status === "off_shelf";
+
+    if (isListed) {
+      badgeHtml = `<span class="badge badge-danger card-existing-tag" title="已在拼多多上架，不可重复上架">
+        🔴 已上架 PDD:${existing.pdd_goods_id || ''}</span>`;
+    } else if (isFailed) {
+      badgeHtml = `<span class="badge badge-warning card-existing-tag" title="之前上架失败，可修正后重试">
+        ⚠️ 上架失败（可重试）</span>`;
+    } else if (isOffShelf) {
+      badgeHtml = `<span class="badge badge-default card-existing-tag" title="已下架，可重新上架">
+        ⬇️ 已下架</span>`;
+    } else {
+      badgeHtml = `<span class="badge badge-info card-existing-tag" title="已在选品池">
+        📥 已在选品池</span>`;
+    }
+
+    // 插入到标题上方
+    const title = info.querySelector(".title");
+    const tag = document.createElement("div");
+    tag.style.cssText = "margin-bottom:4px";
+    tag.innerHTML = badgeHtml;
+    info.insertBefore(tag, title);
+
+    // 已上架 → 完全禁用勾选 + 卡片置灰 + 不可点
+    if (isListed || isOffShelf) {
+      const cb = card.querySelector("input.checkbox");
+      cb.disabled = true;
+      cb.title = "此商品已上架，不可重复选择";
+      card.classList.add("card-disabled");
+      card.style.opacity = "0.65";
+      card.style.cursor = "not-allowed";
+      // 从 selected 里移除
+      selected.delete(gid);
+    }
+    // 已入池但未上架 → 不强制禁用，但提示用户
+    if (isFailed || (!isListed && !isOffShelf && existing.status)) {
+      card.classList.add("card-duplicate");
+    }
+  });
+  updateSelectedInfo();
+}
+
+function updateSelectedInfo() {
+  const n = selected.size;
+  document.getElementById("selected-info").textContent = n ? `已选 ${n} 件` : "";
+  document.getElementById("saveSelectedBtn").disabled = n === 0;
+  document.getElementById("directLaunchBtn").disabled = n === 0;
+}
+
+function renderPagination() {
+  const p = document.getElementById("pagination");
+  p.innerHTML = `
+    <button ${currentPage <= 1 ? 'disabled' : ''} onclick="search(${currentPage-1})">上一页</button>
+    <button class="active">第 ${currentPage} 页</button>
+    <button ${!hasMore ? 'disabled' : ''} onclick="search(${currentPage+1})">下一页</button>
+  `;
+}
+
+document.getElementById("searchBtn").onclick = () => search(1);
+document.getElementById("resetBtn").onclick = () => {
+  document.getElementById("keyword").value = "";
+  document.getElementById("catId").value = "0";
+  document.getElementById("sortType").value = "1";
+  search(1);
+};
+document.getElementById("keyword").addEventListener("keydown", e => {
+  if (e.key === "Enter") search(1);
+});
+
+document.getElementById("saveSelectedBtn").onclick = async () => {
+  const checkedInputs = document.querySelectorAll('input.checkbox:checked');
+  const items = [...checkedInputs].map(cb => {
+    const card = cb.closest(".product-card");
+    return {
+      goods_id: cb.dataset.gid,
+      title: card.querySelector(".title").textContent,
+      image: card.querySelector("img.thumb").src,
+      group_price: parseFloat(card.querySelector(".price-now").textContent.replace("¥", "")),
+      origin_price: parseFloat(card.querySelector(".price-origin").textContent.replace("¥", "")),
+      sales_tip: card.querySelector(".sales").textContent,
+      cat_id: +document.getElementById("catId").value,
+    };
+  });
+  const d = await api("/api/save_to_pool", { method: "POST", body: { items } });
+  if (d.ok) {
+    showToast(`✅ 已保存 ${d.saved} 件到选品池`, "success");
+    selected.clear();
+    updateSelectedInfo();
+    setTimeout(() => { if (confirm("是否立即进入定价上架页？")) location.href = "/pricing"; }, 500);
+  }
+};
+
+// 🆕 直接上架：选品市场 → 定价预览 → 选类目 → 保存+上架一步完成
+document.getElementById("directLaunchBtn").onclick = () => {
+  const checkedInputs = document.querySelectorAll('input.checkbox:checked');
+  if (!checkedInputs.length) { showToast("请先勾选商品", "warning"); return; }
+  const products = [...checkedInputs].map(cb => {
+    const card = cb.closest(".product-card");
+    const purchaseText = card.querySelector(".price-now").textContent.replace(/[^\d.]/g, '');
+    const salesTip = card.querySelector(".sales").textContent;
+    const salesMatch = salesTip.match(/(\d+)/);
+    return {
+      goods_id: cb.dataset.gid,
+      title: card.querySelector(".title").textContent,
+      goods_image: card.querySelector("img.thumb").src,
+      purchase_price: parseFloat(purchaseText) || 0,
+      markup_rate: 0.20,
+      sales_count: salesMatch ? +salesMatch[1] : 0,
+      cat_id: +document.getElementById("catId").value,
+      shop_category_id: null,  // 等弹窗里选
+      shop_category_name: "",
+    };
+  });
+  openLaunchPreviewModal(products, { direct: true });
+};
+
+loadCategories();
+</script>
+{% endblock %}

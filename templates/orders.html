@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}订单管理{% endblock %}
+{% block page_title %}📦 订单管理{% endblock %}
+
+{% block content %}
+  <div class="card">
+    <div class="toolbar">
+      <input id="qInput" class="input search-input" placeholder="🔍 搜索订单号/商品名">
+      <select id="statusFilter" class="select" style="width:140px">
+        <option value="">全部状态</option>
+        <option value="1">待付款</option>
+        <option value="2">待发货</option>
+        <option value="3">已发货</option>
+        <option value="4">已签收</option>
+        <option value="5">已取消</option>
+      </select>
+      <button id="searchBtn" class="btn">🔍 查询</button>
+      <button id="syncBtn" class="btn btn-primary">🔄 从拼多多同步订单</button>
+    </div>
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>订单号</th>
+          <th>商品</th>
+          <th>数量</th>
+          <th>实付</th>
+          <th>状态</th>
+          <th>买家</th>
+          <th>下单时间</th>
+        </tr>
+      </thead>
+      <tbody id="tbody">
+        <tr><td colspan="7" class="empty"><div class="icon">📦</div>暂无订单，点「从拼多多同步」拉取</td></tr>
+      </tbody>
+    </table>
+    <div id="pagination" class="pagination"></div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let page = 1;
+const SIZE = 20;
+
+async function loadOrders() {
+  const q = document.getElementById("qInput").value.trim();
+  const status = document.getElementById("statusFilter").value;
+  const d = await api(`/api/orders?page=${page}&size=${SIZE}&q=${encodeURIComponent(q)}&status=${status}`);
+  if (!d.ok) return;
+
+  const tbody = document.getElementById("tbody");
+  if (!d.data.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty"><div class="icon">📭</div>暂无订单</td></tr>`;
+    document.getElementById("pagination").innerHTML = "";
+    return;
+  }
+  tbody.innerHTML = d.data.map(o => {
+    let badgeCls = "badge-default";
+    if (o.order_status === 2) badgeCls = "badge-warning";
+    else if (o.order_status === 3) badgeCls = "badge-info";
+    else if (o.order_status === 4) badgeCls = "badge-success";
+    else if (o.order_status === 5) badgeCls = "badge-default";
+    return `
+      <tr>
+        <td style="font-family:monospace; font-size:12px">${o.order_sn}</td>
+        <td style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${o.goods_name}">${o.goods_name}</td>
+        <td>${o.quantity}</td>
+        <td style="color:#e02e24; font-weight:600">${formatMoney(o.pay_amount)}</td>
+        <td><span class="badge ${badgeCls}">${o.order_status_str}</span></td>
+        <td>${o.customer_name || '-'}</td>
+        <td style="font-size:12px; color:#8c8c8c">${o.pay_time || '-'}</td>
+      </tr>
+    `;
+  }).join("");
+
+  const totalPages = Math.max(1, Math.ceil(d.total / SIZE));
+  let html = "";
+  for (let i = 1; i <= totalPages; i++) {
+    html += `<button class="${i === page ? 'active' : ''}" onclick="goto(${i})">${i}</button>`;
+  }
+  document.getElementById("pagination").innerHTML = html;
+}
+
+function goto(p) { page = p; loadOrders(); }
+
+document.getElementById("searchBtn").onclick = () => { page = 1; loadOrders(); };
+document.getElementById("qInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") { page = 1; loadOrders(); }
+});
+document.getElementById("statusFilter").onchange = () => { page = 1; loadOrders(); };
+
+document.getElementById("syncBtn").onclick = async () => {
+  const btn = document.getElementById("syncBtn");
+  btn.disabled = true; btn.textContent = "同步中...";
+  const d = await api("/api/sync_orders", { method: "POST", body: { days: 7 } });
+  btn.disabled = false; btn.textContent = "🔄 从拼多多同步订单";
+  if (d.ok) {
+    showToast(`✅ 同步完成，新增 ${d.synced} 条订单`, "success");
+    loadOrders();
+  }
+};
+
+loadOrders();
+</script>
+{% endblock %}

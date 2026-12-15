@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}运营看板{% endblock %}
+{% block page_title %}📊 运营看板{% endblock %}
+
+{% block content %}
+  <!-- 统计卡片 -->
+  <div id="stats-area" class="stats-grid" style="margin-bottom:24px">
+    <div class="loading">加载中...</div>
+  </div>
+
+  <div style="display:grid; grid-template-columns: 2fr 1fr; gap:16px">
+    <!-- 趋势图 -->
+    <div class="card">
+      <div class="card-title">
+        <span>📈 近7天销售趋势</span>
+        <span style="font-size:12px; color:#8c8c8c">单位：元</span>
+      </div>
+      <div id="trend-chart" class="bar-chart" style="height:220px; padding-top:30px">
+        <div class="loading">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 快捷操作 -->
+    <div class="card">
+      <div class="card-title">⚡ 快捷操作</div>
+      <div style="display:flex; flex-direction:column; gap:10px">
+        <a href="{{ url_for('products_page') }}" class="btn btn-primary" style="justify-content:center">🔍 去选品市场找爆款</a>
+        <a href="{{ url_for('pricing_page') }}" class="btn btn-success" style="justify-content:center">💰 批量定价并上架</a>
+        <button id="syncOrdersBtn" class="btn btn-info" style="justify-content:center; color:#1890ff; border-color:#1890ff">
+          🔄 同步最近7天订单
+        </button>
+        <a href="{{ url_for('orders_page') }}" class="btn" style="justify-content:center">📦 查看订单列表</a>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadStats() {
+  const d = await api("/api/dashboard/stats");
+  if (!d.ok) return;
+  const s = d.data;
+  document.getElementById("stats-area").innerHTML = `
+    <div class="stat-card primary">
+      <div class="label">选品池商品</div>
+      <div class="value">${s.pool_total}</div>
+    </div>
+    <div class="stat-card success">
+      <div class="label">已上架在售</div>
+      <div class="value">${s.listed_total}</div>
+    </div>
+    <div class="stat-card info">
+      <div class="label">今日订单数</div>
+      <div class="value">${s.today_orders}</div>
+    </div>
+    <div class="stat-card warning">
+      <div class="label">今日销售额</div>
+      <div class="value">${formatMoney(s.today_amount)}</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">累计订单</div>
+      <div class="value">${s.total_orders}</div>
+    </div>
+    <div class="stat-card success">
+      <div class="label">累计销售额</div>
+      <div class="value">${formatMoney(s.total_sales)}</div>
+    </div>
+  `;
+}
+
+async function loadTrend() {
+  const d = await api("/api/dashboard/trend");
+  if (!d.ok) return;
+  const data = d.data;
+  const max = Math.max(...data.map(x => x.amount), 1);
+  const html = data.map(x => `
+    <div class="bar-group">
+      <div class="bar" style="height:${Math.max(2, x.amount / max * 160)}px">
+        ${x.amount ? `<span class="amount">${formatMoney(x.amount)}</span>` : ''}
+      </div>
+      <div class="label">${x.date}</div>
+    </div>
+  `).join("");
+  document.getElementById("trend-chart").innerHTML = html;
+}
+
+document.getElementById("syncOrdersBtn").onclick = async () => {
+  const btn = document.getElementById("syncOrdersBtn");
+  btn.disabled = true; btn.textContent = "同步中...";
+  const d = await api("/api/sync_orders", { method: "POST", body: { days: 7 } });
+  btn.disabled = false; btn.innerHTML = "🔄 同步最近7天订单";
+  if (d.ok) {
+    showToast(`同步成功，新增 ${d.synced} 条订单`, "success");
+    loadStats();
+  }
+};
+
+loadStats();
+loadTrend();
+setInterval(loadStats, 60000);
+</script>
+{% endblock %}

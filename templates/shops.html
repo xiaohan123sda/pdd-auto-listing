@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}拼多多管理{% endblock %}
+{% block page_title %}🏪 拼多多店铺管理{% endblock %}
+
+{% block content %}
+  <div class="card">
+    <div class="card-title">
+      已绑定店铺 <span class="badge badge-info" id="shopCount">0</span>
+      <button class="btn btn-primary btn-sm" id="addShopBtn" style="background:#e02e24; border-color:#e02e24">➕ 绑定新店铺</button>
+    </div>
+    <div id="shopList">
+      <div class="empty">
+        <div class="icon">🏪</div>
+        还没有绑定拼多多店铺<br>
+        点右上角 <b style="color:#e02e24">➕ 绑定新店铺</b> 开始
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="background: linear-gradient(135deg, #fff5f4 0%, #fff 100%)">
+    <div class="card-title">💡 使用说明</div>
+    <div style="font-size:13px; color:#64748b; line-height:1.9">
+      <p><b style="color:#0f172a">① 平台账号：</b>你自己的账号密码（admin/admin123），登录后所有店铺操作都基于这个账号。</p>
+      <p><b style="color:#0f172a">② 绑定拼多多店铺：</b>每个店铺填好商家后台登录手机号和密码 → 点「测试登录」系统自动打开浏览器，账号密码自动填写并获取 cookies。以后上架时自动使用。</p>
+      <p><b style="color:#0f172a">③ 多店铺切换：</b>绑定多个店铺后，上架时会自动弹出店铺选择器，选择要上架的店铺；如果只绑定了一个则自动使用。</p>
+      <p><b style="color:#0f172a">④ 切换当前店铺：</b>在店铺卡片上点「设为当前」按钮，顶栏红色店铺名会同步更新。</p>
+      <p style="margin-top:10px; color:#94a3b8; font-size:12px">🔒 登录密码使用 AES 加密存储，仅自动登录时解密使用。Playwright 自动登录首次需要 <code>pip install playwright && playwright install chromium</code>。</p>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let shops = [];
+
+function statusBadge(s) {
+  if (s.is_active) return `<span class="badge badge-success">● 当前活跃</span>`;
+  if (s.is_verified) return `<span class="badge badge-info">✓ 已登录验证</span>`;
+  return `<span class="badge badge-warning">待登录验证</span>`;
+}
+
+async function loadShops() {
+  const d = await api("/api/shops");
+  if (!d.ok) return;
+  shops = d.data || [];
+  document.getElementById("shopCount").textContent = shops.length;
+
+  const wrap = document.getElementById("shopList");
+  if (!shops.length) {
+    wrap.innerHTML = `<div class="empty"><div class="icon">🏪</div>还没有绑定拼多多店铺<br>点右上角 <b style="color:#e02e24">➕ 绑定新店铺</b> 开始</div>`;
+    return;
+  }
+
+  wrap.innerHTML = shops.map(s => `
+    <div class="stat-card ${s.is_active ? 'success' : ''}" style="margin-bottom:14px">
+      <div style="display:flex; justify-content:space-between; align-items:center">
+        <div>
+          <div style="font-size:16px; font-weight:600; margin-bottom:4px">
+            🏪 ${s.shop_name}
+            ${statusBadge(s)}
+          </div>
+          <div style="font-size:12px; color:#64748b">
+            ${s.pdd_shop_no ? `店铺号：${s.pdd_shop_no}` : ''}
+            ${s.login_phone ? ` · 登录手机号：${s.login_phone}` : ''}
+            ${s.last_login_at ? ` · 上次登录：${s.last_login_at}` : ''}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px">
+          ${!s.is_active ? `<button class="btn btn-sm" data-act="activate" data-id="${s.id}">🎯 设为当前</button>` : ''}
+          ${s.login_phone ? `<button class="btn btn-sm btn-primary" data-act="testLogin" data-id="${s.id}">🔑 测试登录</button>` : ''}
+          <button class="btn btn-sm" data-act="edit" data-id="${s.id}">✏️ 编辑</button>
+          <button class="btn btn-sm btn-danger" data-act="del" data-id="${s.id}">🗑️ 删除</button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  wrap.querySelectorAll("button[data-act]").forEach(btn => {
+    const id = btn.dataset.id;
+    btn.onclick = async () => {
+      const act = btn.dataset.act;
+      if (act === "edit") openShopModal(shops.find(s => s.id == id));
+      else if (act === "del") {
+        if (!(await confirmDialog(`确定删除店铺「${shops.find(s=>s.id==id).shop_name}」？`))) return;
+        const d = await api(`/api/shops/${id}/delete`, { method: "POST" });
+        if (d.ok) { showToast("已删除", "success"); loadShops(); }
+      } else if (act === "activate") {
+        const d = await api(`/api/shops/${id}/activate`, { method: "POST" });
+        if (d.ok) { showToast("已切换到该店铺", "success"); loadShops(); }
+      } else if (act === "testLogin") {
+        btn.disabled = true; btn.textContent = "⏳ 登录中...";
+        const d = await api(`/api/shops/${id}/test_login`, { method: "POST" });
+        btn.disabled = false; btn.textContent = "🔑 测试登录";
+        showToast(d.msg || (d.ok ? "登录成功" : "登录失败"), d.ok ? "success" : "error");
+        if (d.ok) loadShops();
+      }
+    };
+  });
+}
+
+function openShopModal(existingShop) {
+  const s = existingShop || {};
+  const mask = document.createElement("div");
+  mask.className = "modal-mask show";
+  mask.innerHTML = `
+    <div class="modal modal-launch" style="width:560px">
+      <div class="modal-header">${s.id ? '✏️ 编辑店铺' : '➕ 绑定新店铺'}</div>
+      <div class="modal-body">
+        <input type="hidden" id="shopId" value="${s.id || ''}">
+        <div class="form-row"><label class="form-label">店铺名称 *</label>
+          <input id="fShopName" class="input" style="flex:1" value="${s.shop_name || ''}" placeholder="例如：星星浪漫商店"></div>
+        <div class="form-row"><label class="form-label">店铺号（可选）</label>
+          <input id="fShopNo" class="input" style="flex:1" value="${s.pdd_shop_no || ''}" placeholder="pdd 开头，可在店铺后台查看"></div>
+        <div class="form-row"><label class="form-label">登录手机号</label>
+          <input id="fPhone" class="input" style="flex:1" value="${s.login_phone || ''}" placeholder="商家后台登录手机号"></div>
+        <div class="form-row"><label class="form-label">登录密码</label>
+          <input id="fPwd" class="input" style="flex:1" type="password" placeholder="${s.login_password ? '（已加密保存，留空则不修改）' : '商家后台登录密码'}"></div>
+        <div style="margin-top:8px; font-size:12px; color:#94a3b8">
+          💡 填好手机号和密码后，点保存 → 再点「测试登录」系统会自动打开浏览器登录拼多多商家后台，保存 cookies。
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="cancelBtn">取消</button>
+        <button class="btn btn-primary" id="saveBtn">保存店铺</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(mask);
+  mask.querySelector("#cancelBtn").onclick = () => mask.remove();
+  mask.querySelector("#saveBtn").onclick = async () => {
+    const data = {
+      id: mask.querySelector("#shopId").value ? +mask.querySelector("#shopId").value : undefined,
+      shop_name: mask.querySelector("#fShopName").value.trim(),
+      pdd_shop_no: mask.querySelector("#fShopNo").value.trim(),
+      login_phone: mask.querySelector("#fPhone").value.trim(),
+      login_password: mask.querySelector("#fPwd").value,
+    };
+    if (!data.shop_name) { showToast("请填写店铺名称", "warning"); return; }
+    const d = await api("/api/shops", { method: "POST", body: data });
+    mask.remove();
+    if (d.ok) {
+      showToast(existingShop ? "已保存" : "已添加店铺", "success");
+      loadShops();
+    }
+  };
+}
+
+document.getElementById("addShopBtn").onclick = () => openShopModal(null);
+loadShops();
+</script>
+{% endblock %}

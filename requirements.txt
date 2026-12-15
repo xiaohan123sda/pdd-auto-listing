@@ -1,0 +1,12 @@
+# —— 基础依赖 ——
+flask>=3.0.0
+requests>=2.31.0
+SQLAlchemy>=2.0.0
+APScheduler>=3.10.0
+
+# —— 生产 Web 服务器（Windows/Linux 通用）——
+waitress>=3.0.0
+python-dotenv>=1.0.0
+
+# —— 安全 ——
+Werkzeug>=3.0.0

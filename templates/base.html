@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>{% block title %}拼多多自动上架平台{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{% block body_wrapper %}
+<div class="layout">
+  <aside class="sidebar">
+    <div class="logo"><span class="dot"></span> 上架助手</div>
+    <nav>
+      <a href="{{ url_for('dashboard') }}">📊 运营看板</a>
+      <a href="{{ url_for('products_page') }}">🔍 选品市场</a>
+      <a href="{{ url_for('pricing_page') }}">💰 定价上架</a>
+      <a href="{{ url_for('orders_page') }}">📦 订单管理</a>
+      <a href="{{ url_for('shops_page') }}">🏪 拼多多管理</a>
+    </nav>
+    <div class="footer">
+      <div style="font-size:13px; color:#64748b; margin-bottom:4px">👤 {{ session.get('display_name') or session.get('username') or '未登录' }}</div>
+      <div>v1.0 · 多店铺版</div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="title">{% block page_title %}运营看板{% endblock %}</div>
+      <div class="user">
+        {# === 店铺概览（轻量提示，不是身份切换） === #}
+        {% set my_shops = get_my_shops() %}
+        {% if my_shops %}
+          <div class="shop-chips">
+            🏪 我绑定的 {{ my_shops|length }} 个店铺：
+            {% for s in my_shops %}
+              <span class="shop-chip">{{ s.shop_name }}{% if loop.index < my_shops|length %},{% endif %}</span>
+            {% endfor %}
+          </div>
+        {% else %}
+          <span style="color:#d97706">⚠️ 还没绑定拼多多店铺 → <a href="{{ url_for('shops_page') }}" style="color:#e02e24">去绑定</a></span>
+        {% endif %}
+        <div class="user-identity">
+          <div class="avatar">{{ (session.get('display_name') or session.get('username') or '?')[0]|upper }}</div>
+          <div class="user-info">
+            <div style="font-weight:600; color:#0f172a; font-size:13px">{{ session.get('display_name') or session.get('username') }}</div>
+            <div style="font-size:11px; color:#94a3b8">平台账号</div>
+          </div>
+          <a href="{{ url_for('logout') }}" class="btn btn-sm" title="退出登录">退出</a>
+        </div>
+      </div>
+    </header>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+<script src="{{ url_for('static', filename='js/common.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

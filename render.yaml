@@ -1,0 +1,50 @@
+# ===== Render.com 一键部署配置 =====
+# 把整个项目推到 GitHub → Render 连接仓库 → 自动用这个文件构建
+
+services:
+  - type: web
+    name: pdd-auto-listing
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python run.py prod
+    region: singapore   # 新加坡节点对国内用户速度最快
+    plan: free
+    healthCheckPath: /login
+    envVars:
+      - key: FLASK_SECRET_KEY
+        sync: false   # Render 上手动填
+      - key: PDD_CLIENT_ID
+        sync: false
+      - key: PDD_CLIENT_SECRET
+        sync: false
+      - key: PDD_ACCESS_TOKEN
+        sync: false
+      - key: OAUTH_REDIRECT_URI
+        value: https://<你的Render域名>.onrender.com/auth/callback
+      - key: FLASK_DEBUG
+        value: "false"
+      - key: LISTING_SCHEDULE
+        value: "09:00,14:00,19:00"
+      - key: TZ
+        value: Asia/Shanghai
+
+# 独立调度服务（可选，需要付费 plan 才能多 service）
+# 如果用免费版，可改用下面的 Cron Job 跑 --once
+#  - type: worker
+#    name: pdd-scheduler
+#    env: python
+#    buildCommand: pip install -r requirements.txt
+#    startCommand: python run_scheduler.py
+#    region: singapore
+#    plan: free
+
+# ====== 免费 Cron Job 方案 ======
+# Render 免费版只支持 1 个 Web Service，但支持多个 Cron Job
+# 在 Render Dashboard → 你的 Web Service → Cron Jobs 中新增:
+#
+#  时间          命令                              说明
+#  每天 09:00   python run_scheduler.py --once   定时上架（上午）
+#  每天 14:00   python run_scheduler.py --once   定时上架（下午）
+#  每天 19:00   python run_scheduler.py --once   定时上架（晚上）
+#  每天 02:00   python run_scheduler.py --once   同步订单 + 自动下架
+#  每天 08:00   python run_scheduler.py --once   token 刷新
